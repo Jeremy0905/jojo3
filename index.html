@@ -1,0 +1,1306 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>JOJO Stand Destiny v8</title>
+<style>
+  body{
+    margin:0;
+    background:#111;
+    color:#fff;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    text-align:center;
+  }
+  .wrap{
+    max-width:900px;
+    margin:0 auto;
+    padding:24px 16px 40px;
+  }
+  .card{
+    background:#1c1c1c;
+    border:1px solid #333;
+    border-radius:16px;
+    padding:18px;
+    margin:14px 0;
+  }
+  h1,h2,h3,p{ margin:10px 0; }
+  button{
+    padding:12px 16px;
+    margin:6px;
+    font-size:16px;
+    border:none;
+    border-radius:12px;
+    background:#2d2d2d;
+    color:#fff;
+    cursor:pointer;
+  }
+  button:disabled{
+    opacity:.45;
+    cursor:not-allowed;
+  }
+  .small{ opacity:.8; font-size:14px; }
+  .log{
+    text-align:left;
+    white-space:pre-line;
+    line-height:1.5;
+    background:#151515;
+  }
+  .grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+  }
+  .status{
+    font-size:14px;
+    opacity:.9;
+    margin-top:6px;
+  }
+  .stageLocked{
+    opacity:.5;
+  }
+  .tag{
+    display:inline-block;
+    padding:4px 10px;
+    border-radius:999px;
+    background:#2a2a2a;
+    font-size:13px;
+    margin:4px;
+  }
+  .arrowOn{
+    color:#ffd54a;
+    font-weight:700;
+  }
+  @media (max-width:640px){
+    .grid{ grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>JOJO Stand Destiny v8</h1>
+  <div id="app"></div>
+</div>
+
+<script>
+const SAVE_KEY = "jojoSaveV8";
+
+const stands = [
+  {
+    name:"Star Platinum",
+    rarity:"Rare",
+    hp:120, atk:9, def:7,
+    skill:"timestop",
+    skillName:"時間停止",
+    skillDesc:"讓敵人下一回合無法行動",
+    cd:3
+  },
+  {
+    name:"Crazy Diamond",
+    rarity:"Rare",
+    hp:130, atk:8, def:8,
+    skill:"heal",
+    skillName:"修復",
+    skillDesc:"回復 30 HP",
+    cd:3
+  },
+  {
+    name:"Killer Queen",
+    rarity:"Rare",
+    hp:110, atk:10, def:6,
+    skill:"bomb",
+    skillName:"爆破",
+    skillDesc:"造成 50 固定傷害",
+    cd:3
+  },
+  {
+    name:"The World",
+    rarity:"SSR",
+    hp:130, atk:10, def:8,
+    skill:"extraturn",
+    skillName:"ZA WARUDO",
+    skillDesc:"立刻再行動一次",
+    cd:4
+  },
+  {
+    name:"King Crimson",
+    rarity:"SSR",
+    hp:118, atk:10, def:7,
+    skill:"erase",
+    skillName:"刪除時間",
+    skillDesc:"閃過下一次敵方攻擊並進行反擊",
+    cd:4
+  },
+  {
+    name:"D4C: Love Train",
+    rarity:"SSR",
+    hp:138, atk:8, def:10,
+    skill:"lovetrain",
+    skillName:"Love Train",
+    skillDesc:"2 回合內大幅減傷，且首次致命傷改為剩 20 HP",
+    cd:5
+  },
+  {
+    name:"Made in Heaven",
+    rarity:"SSR",
+    hp:122, atk:9, def:7,
+    skill:"acceleration",
+    skillName:"宇宙加速",
+    skillDesc:"2 回合內每回合追加一次加速追擊",
+    cd:5
+  },
+  {
+    name:"GER",
+    rarity:"SSR",
+    hp:140, atk:9, def:9,
+    skill:"reset",
+    skillName:"歸零",
+    skillDesc:"本場首次受到致命傷時歸零並回 30 HP",
+    cd:999
+  }
+];
+
+const storyStages = [
+  {
+    id: 1,
+    title: "覺醒",
+    quote: "你的命運，才剛開始。",
+    enemy: "Killer Queen",
+    rewardExp: 50
+  },
+  {
+    id: 2,
+    title: "靜止的世界",
+    quote: "你能在停止的時間裡行動嗎？",
+    enemy: "The World",
+    rewardExp: 60
+  },
+  {
+    id: 3,
+    title: "被刪去的過程",
+    quote: "你看到的結果，不代表你經歷過。",
+    enemy: "King Crimson",
+    rewardExp: 70
+  },
+  {
+    id: 4,
+    title: "命運的盡頭",
+    quote: "你以為結果已經決定了嗎？",
+    enemy: "GER",
+    rewardExp: 100
+  }
+];
+
+const challengeMissions = [
+  {
+    id: 1,
+    title: "生存挑戰",
+    quote: "活下來，本身就是一種勝利。",
+    type: "survive",
+    rounds: 5,
+    enemy: "The World",
+    reward: "蟲箭 ×1"
+  },
+  {
+    id: 2,
+    title: "極限擊殺",
+    quote: "三回合內結束它。",
+    type: "burst",
+    rounds: 3,
+    enemy: "King Crimson",
+    reward: "蟲箭 ×1"
+  }
+];
+
+let player = loadSave();
+let battle = null;
+
+function getStandByName(name){
+  return stands.find(s => s.name === name);
+}
+
+function createFreshPlayer(stand){
+  return {
+    stand: stand,
+    level: 1,
+    exp: 0,
+    wins: 0,
+    losses: 0,
+    totalWins: 0,
+    totalLosses: 0,
+    rerollCount: 0,
+    discoveredStands: [stand.name],
+    storyStage: 1,
+    storyCleared: [],
+    shards: 0,
+    bugArrows: 0,
+    arrowActive: false,
+    arrowStandName: null
+  };
+}
+
+function normalizePlayerData(data){
+  if(!data) return null;
+
+  if(typeof data.totalWins !== "number") data.totalWins = data.wins || 0;
+  if(typeof data.totalLosses !== "number") data.totalLosses = data.losses || 0;
+  if(typeof data.rerollCount !== "number") data.rerollCount = 0;
+  if(!Array.isArray(data.discoveredStands)){
+    data.discoveredStands = data.stand ? [data.stand.name] : [];
+  }
+  if(data.stand && !data.discoveredStands.includes(data.stand.name)){
+    data.discoveredStands.push(data.stand.name);
+  }
+
+  if(typeof data.storyStage !== "number") data.storyStage = 1;
+  if(!Array.isArray(data.storyCleared)) data.storyCleared = [];
+  if(typeof data.shards !== "number") data.shards = 0;
+  if(typeof data.bugArrows !== "number") data.bugArrows = 0;
+  if(typeof data.arrowActive !== "boolean") data.arrowActive = false;
+  if(typeof data.arrowStandName !== "string") data.arrowStandName = null;
+
+  return data;
+}
+
+function loadSave(){
+  try{
+    const raw = localStorage.getItem(SAVE_KEY);
+    if(!raw) return null;
+    return normalizePlayerData(JSON.parse(raw));
+  }catch(e){
+    return null;
+  }
+}
+
+function save(){
+  localStorage.setItem(SAVE_KEY, JSON.stringify(player));
+}
+
+function clearSave(){
+  localStorage.removeItem(SAVE_KEY);
+}
+
+function randomStand(){
+  return JSON.parse(JSON.stringify(stands[Math.floor(Math.random()*stands.length)]));
+}
+
+function addStandToDex(name){
+  if(!player.discoveredStands.includes(name)){
+    player.discoveredStands.push(name);
+  }
+}
+
+function getPlayerStandData(){
+  return stands.find(s => s.name === player.stand.name);
+}
+
+function playerHasArrowOnCurrentStand(){
+  return player.arrowActive && player.arrowStandName === player.stand.name;
+}
+
+function calcMaxHp(stand){
+  let hp = stand.hp + (player.level - 1) * 10;
+  if(playerHasArrowOnCurrentStand()) hp = Math.floor(hp * 1.2);
+  return hp;
+}
+
+function calcAtk(stand){
+  let atk = stand.atk + (player.level - 1);
+  if(playerHasArrowOnCurrentStand()) atk += 2;
+  return atk;
+}
+
+function calcDef(stand){
+  return stand.def + Math.floor((player.level - 1) / 2);
+}
+
+function getEffectiveCd(stand){
+  let cd = stand.cd;
+  if(playerHasArrowOnCurrentStand() && stand.skill !== "reset"){
+    cd = Math.max(1, cd - 1);
+  }
+  return cd;
+}
+
+function showHome(){
+  const hasSave = !!player;
+  document.getElementById("app").innerHTML = `
+    <div class="card">
+      <h2>主選單</h2>
+      <button onclick="newGame()">新遊戲</button>
+      <button onclick="loadGame()" ${hasSave ? "" : "disabled"}>讀取存檔</button>
+      <button onclick="showDex()" ${hasSave ? "" : "disabled"}>替身圖鑑</button>
+      <button onclick="resetAll()" ${hasSave ? "" : "disabled"}>刪除全部存檔</button>
+      <p class="small">${hasSave ? "目前存檔：" + player.stand.name + " Lv." + player.level : "目前沒有存檔"}</p>
+    </div>
+  `;
+}
+
+function newGame(){
+  if(player){
+    const ok = confirm("新遊戲會刪除目前全部資料，包括圖鑑、總戰績、重置次數、主線進度、蟲箭。確定要全新開始嗎？");
+    if(!ok) return;
+  }
+  const stand = randomStand();
+  player = createFreshPlayer(stand);
+  save();
+  showMain("你抽到了永久替身：" + stand.name + "！");
+}
+
+function loadGame(){
+  if(!player){
+    alert("沒有存檔");
+    return;
+  }
+  showMain("讀取成功");
+}
+
+function resetAll(){
+  const ok = confirm("這會刪除整個存檔，包含圖鑑、總戰績、重置次數、主線進度、蟲箭。確定嗎？");
+  if(!ok) return;
+  clearSave();
+  player = null;
+  battle = null;
+  showHome();
+}
+
+function showMain(msg=""){
+  if(!player){
+    showHome();
+    return;
+  }
+
+  const stand = getPlayerStandData();
+  const arrowMark = playerHasArrowOnCurrentStand() ? `<span class="arrowOn">（蟲箭強化中）</span>` : "";
+  document.getElementById("app").innerHTML = `
+    <div class="card">
+      <h2>你的替身：${stand.name} ${arrowMark}</h2>
+      <p>稀有度：${stand.rarity}</p>
+
+      <div class="grid">
+        <div class="card">
+          <h3>本輪進度</h3>
+          <p>等級：${player.level}</p>
+          <p>EXP：${player.exp}/100</p>
+          <p>本輪戰績：${player.wins} 勝 / ${player.losses} 敗</p>
+        </div>
+
+        <div class="card">
+          <h3>帳號累積</h3>
+          <p>總戰績：${player.totalWins} 勝 / ${player.totalLosses} 敗</p>
+          <p>重置次數：${player.rerollCount}</p>
+          <p>圖鑑：${player.discoveredStands.length} / ${stands.length}</p>
+          <p>主線進度：Stage ${Math.min(player.storyStage, storyStages.length)}</p>
+          <p>命運碎片：${player.shards}</p>
+          <p>蟲箭：${player.bugArrows}</p>
+        </div>
+      </div>
+
+      <p>HP：${calcMaxHp(stand)}</p>
+      <p>攻擊：${calcAtk(stand)}　防禦：${calcDef(stand)}</p>
+      <p>技能：${stand.skillName}｜${stand.skillDesc}</p>
+      <p class="small">技能CD：${getEffectiveCd(stand)}</p>
+
+      ${msg ? `<p>${msg}</p>` : ""}
+
+      <button onclick="showStoryMenu()">主線模式</button>
+      <button onclick="startBattle()">自由戰鬥</button>
+      <button onclick="showChallengeMenu()">高難任務</button>
+      <button onclick="useBugArrow()" ${player.bugArrows > 0 && !playerHasArrowOnCurrentStand() ? "" : "disabled"}>使用蟲箭</button>
+      <button onclick="rerollStand()">重置替身欄</button>
+      <button onclick="showDex()">替身圖鑑</button>
+      <button onclick="showHome()">返回主選單</button>
+    </div>
+  `;
+}
+
+function showDex(){
+  if(!player){
+    showHome();
+    return;
+  }
+
+  const html = stands.map(s => {
+    const got = player.discoveredStands.includes(s.name);
+    return `
+      <div class="card">
+        <h3>${s.name} ${got ? "✅" : "❓"}</h3>
+        <p>稀有度：${got ? s.rarity : "未知"}</p>
+        <p>${got ? "技能：" + s.skillName + "｜" + s.skillDesc : "尚未遇見這個替身"}</p>
+      </div>
+    `;
+  }).join("");
+
+  document.getElementById("app").innerHTML = `
+    <div class="card">
+      <h2>替身圖鑑</h2>
+      <p>已解鎖 ${player.discoveredStands.length} / ${stands.length}</p>
+      ${html}
+      <button onclick="showMain()">返回</button>
+    </div>
+  `;
+}
+
+function showStoryMenu(){
+  if(!player){
+    showHome();
+    return;
+  }
+
+  const html = storyStages.map(stage => {
+    const unlocked = stage.id <= player.storyStage;
+    const cleared = player.storyCleared.includes(stage.id);
+    return `
+      <div class="card ${unlocked ? "" : "stageLocked"}">
+        <h3>Stage ${stage.id}：${stage.title} ${cleared ? "✅" : ""}</h3>
+        <p>「${stage.quote}」</p>
+        <p>Boss：${stage.enemy}</p>
+        <p>獎勵：${stage.rewardExp} EXP + 2碎片</p>
+        <button onclick="startStoryBattle(${stage.id})" ${unlocked ? "" : "disabled"}>開始挑戰</button>
+      </div>
+    `;
+  }).join("");
+
+  document.getElementById("app").innerHTML = `
+    <div class="card">
+      <h2>主線模式</h2>
+      <p>目前解鎖到 Stage ${Math.min(player.storyStage, storyStages.length)}</p>
+      ${html}
+      <button onclick="showMain()">返回</button>
+    </div>
+  `;
+}
+
+function showChallengeMenu(){
+  if(!player){
+    showHome();
+    return;
+  }
+
+  const html = challengeMissions.map(m => `
+    <div class="card">
+      <h3>${m.title}</h3>
+      <p>「${m.quote}」</p>
+      <p>敵人：${m.enemy}</p>
+      <p>${m.type === "survive" ? "目標：撐過 " + m.rounds + " 回合" : "目標：" + m.rounds + " 回合內擊敗敵人"}</p>
+      <p>獎勵：${m.reward}</p>
+      <button onclick="startChallenge(${m.id})">接受任務</button>
+    </div>
+  `).join("");
+
+  document.getElementById("app").innerHTML = `
+    <div class="card">
+      <h2>高難任務</h2>
+      <p>這裡的敵人更強，但你能拿到真正珍貴的東西。</p>
+      ${html}
+      <button onclick="showMain()">返回</button>
+    </div>
+  `;
+}
+
+function useBugArrow(){
+  if(!player) return;
+  if(player.bugArrows <= 0){
+    alert("你沒有蟲箭");
+    return;
+  }
+  if(playerHasArrowOnCurrentStand()){
+    alert("目前替身已經有蟲箭強化了");
+    return;
+  }
+
+  const ok = confirm(
+    "要把蟲箭用在目前替身「" + player.stand.name + "」上嗎？\n\n效果：\n- HP +20%\n- 攻擊 +2\n- 技能CD -1\n- 本場第一次致命傷保留 20 HP\n\n注意：重置替身會直接失去這支替身上的箭。"
+  );
+  if(!ok) return;
+
+  player.bugArrows -= 1;
+  player.arrowActive = true;
+  player.arrowStandName = player.stand.name;
+  save();
+  showMain("蟲箭已作用在 " + player.stand.name + " 上");
+}
+
+function rerollStand(){
+  if(!player) return;
+
+  const cost = 3 + player.rerollCount;
+  if(player.shards < cost){
+    alert("命運碎片不足，需要 " + cost);
+    return;
+  }
+
+  let extra = "";
+  if(playerHasArrowOnCurrentStand()){
+    extra = "\n注意：目前替身上的蟲箭會一起消失。";
+  }
+
+  const ok = confirm(
+    "重置替身欄會保留圖鑑、總戰績、重置次數、主線進度，但會清除目前替身、本輪等級、EXP、本輪戰績。" +
+    "\n這次需要 " + cost + " 命運碎片。" + extra
+  );
+  if(!ok) return;
+
+  player.shards -= cost;
+
+  const stand = randomStand();
+  player.stand = stand;
+  player.level = 1;
+  player.exp = 0;
+  player.wins = 0;
+  player.losses = 0;
+  player.rerollCount += 1;
+
+  player.arrowActive = false;
+  player.arrowStandName = null;
+
+  addStandToDex(stand.name);
+  save();
+  showMain("你接受了新的命運：" + stand.name);
+}
+
+function createBattleFighter(stand, isPlayer){
+  let hp;
+
+  if(isPlayer){
+    hp = calcMaxHp(stand);
+  }else{
+    hp = stand.hp + Math.floor(player.level * 12);
+
+    if(battle && battle.mode === "story"){
+      hp = Math.floor(hp * 1.25);
+    }
+
+    if(battle && battle.mode === "challenge"){
+      hp = Math.floor(hp * 1.45);
+    }
+  }
+
+  return {
+    stand: stand,
+    hp: hp,
+    maxHp: hp,
+    defending: false,
+    skillCD: 0,
+
+    gerUsed: false,
+    eraseReady: false,
+    loveTrainTurns: 0,
+    loveTrainSurvivalUsed: false,
+    accelTurns: 0,
+
+    // 蟲箭的一次性保命
+    arrowSurvivalUsed: false
+  };
+}
+
+function startBattle(){
+  if(!player) return;
+
+  const playerStand = getPlayerStandData();
+  const enemyStand = randomStand();
+
+  addStandToDex(enemyStand.name);
+  save();
+
+  battle = {
+    over: false,
+    mode: "free",
+    storyStageId: null,
+    storyRewardExp: 0,
+    challengeId: null,
+    turnCount: 1,
+    player: createBattleFighter(playerStand, true),
+    enemy: createBattleFighter(enemyStand, false),
+    skipEnemyTurn: false,
+    log: ["自由戰鬥開始！敵人是 " + enemyStand.name]
+  };
+
+  renderBattle();
+}
+
+function startStoryBattle(stageId){
+  if(!player) return;
+  const stage = storyStages.find(s => s.id === stageId);
+  if(!stage) return;
+  if(stage.id > player.storyStage){
+    alert("這一關還沒解鎖");
+    return;
+  }
+
+  battle = {
+    over: false,
+    mode: "story",
+    storyStageId: stage.id,
+    storyRewardExp: stage.rewardExp,
+    challengeId: null,
+    turnCount: 1,
+    player: null,
+    enemy: null,
+    skipEnemyTurn: false,
+    log: [
+      "Stage " + stage.id + "：" + stage.title,
+      "「" + stage.quote + "」",
+      "Boss 出現：" + stage.enemy
+    ]
+  };
+
+  const playerStand = getPlayerStandData();
+  const enemyStand = getStandByName(stage.enemy);
+
+  addStandToDex(enemyStand.name);
+  save();
+
+  battle.player = createBattleFighter(playerStand, true);
+  battle.enemy = createBattleFighter(enemyStand, false);
+
+  renderBattle();
+}
+
+function startChallenge(challengeId){
+  if(!player) return;
+  const mission = challengeMissions.find(m => m.id === challengeId);
+  if(!mission) return;
+
+  battle = {
+    over: false,
+    mode: "challenge",
+    storyStageId: null,
+    storyRewardExp: 0,
+    challengeId: mission.id,
+    turnCount: 1,
+    player: null,
+    enemy: null,
+    skipEnemyTurn: false,
+    objectiveType: mission.type,
+    objectiveRounds: mission.rounds,
+    log: [
+      "高難任務：" + mission.title,
+      "「" + mission.quote + "」",
+      "敵人：" + mission.enemy
+    ]
+  };
+
+  const playerStand = getPlayerStandData();
+  const enemyStand = getStandByName(mission.enemy);
+
+  addStandToDex(enemyStand.name);
+  save();
+
+  battle.player = createBattleFighter(playerStand, true);
+  battle.enemy = createBattleFighter(enemyStand, false);
+
+  renderBattle();
+}
+
+function getStatusText(f){
+  const arr = [];
+  if(f.defending) arr.push("防禦中");
+  if(f.eraseReady) arr.push("刪時間待機");
+  if(f.loveTrainTurns > 0) arr.push("Love Train " + f.loveTrainTurns + "T");
+  if(f.accelTurns > 0) arr.push("加速 " + f.accelTurns + "T");
+  if(arr.length === 0) return "無";
+  return arr.join("｜");
+}
+
+function getModeTitle(){
+  if(battle.mode === "story") return "主線戰鬥 Stage " + battle.storyStageId;
+  if(battle.mode === "challenge") return "高難任務";
+  return "自由戰鬥";
+}
+
+function getChallengeInfo(){
+  if(!battle || battle.mode !== "challenge") return "";
+  const m = challengeMissions.find(x => x.id === battle.challengeId);
+  if(!m) return "";
+  if(m.type === "survive"){
+    return `目標：撐過 ${m.rounds} 回合｜目前第 ${battle.turnCount} 回合`;
+  }
+  return `目標：${m.rounds} 回合內擊敗敵人｜目前第 ${battle.turnCount} 回合`;
+}
+
+function renderBattle(extraMsg=""){
+  if(extraMsg) battle.log.push(extraMsg);
+
+  const p = battle.player;
+  const e = battle.enemy;
+  const modeLabel = getModeTitle();
+  const challengeInfo = getChallengeInfo();
+
+  if(battle.over){
+    let returnBtn = 'showMain()';
+    let retryBtn = 'startBattle()';
+
+    if(battle.mode === "story"){
+      returnBtn = 'showStoryMenu()';
+      retryBtn = 'startStoryBattle(' + battle.storyStageId + ')';
+    }else if(battle.mode === "challenge"){
+      returnBtn = 'showChallengeMenu()';
+      retryBtn = 'startChallenge(' + battle.challengeId + ')';
+    }
+
+    document.getElementById("app").innerHTML = `
+      <div class="card">
+        <h2>${battle.resultTitle}</h2>
+        <p>${battle.resultText}</p>
+        <div class="card log">${battle.log.slice(-12).join("\n")}</div>
+        <button onclick="${returnBtn}">返回</button>
+        <button onclick="${retryBtn}">再打一場</button>
+      </div>
+    `;
+    return;
+  }
+
+  document.getElementById("app").innerHTML = `
+    <div class="card">
+      <h2>${modeLabel}</h2>
+      ${challengeInfo ? `<p class="small">${challengeInfo}</p>` : ""}
+      <p>你：${p.stand.name}｜HP ${Math.max(0, Math.floor(p.hp))}/${p.maxHp}｜技能CD ${p.skillCD}</p>
+      <p class="status">狀態：${getStatusText(p)}</p>
+      <p>敵人：${e.stand.name}｜HP ${Math.max(0, Math.floor(e.hp))}/${e.maxHp}</p>
+      <p class="status">狀態：${getStatusText(e)}</p>
+      <p class="small">你的技能：${p.stand.skillName}｜${p.stand.skillDesc}</p>
+      <button onclick="playerAttack()">攻擊</button>
+      <button onclick="playerSkill()" ${p.skillCD > 0 ? "disabled" : ""}>技能</button>
+      <button onclick="playerDefend()">防禦</button>
+      <button onclick="escapeBattle()">離開戰鬥</button>
+      <div class="card log">${battle.log.slice(-9).join("\n")}</div>
+    </div>
+  `;
+}
+
+function escapeBattle(){
+  const mode = battle ? battle.mode : "free";
+  battle = null;
+
+  if(mode === "story"){
+    showStoryMenu();
+  }else if(mode === "challenge"){
+    showChallengeMenu();
+  }else{
+    showMain("你離開了這場戰鬥");
+  }
+}
+
+function calcDamage(atk, enemyDef, defending, defender){
+  let dmg = atk * 10 - enemyDef * 5;
+  dmg += Math.floor(Math.random() * 8);
+
+  if(defending) dmg = Math.floor(dmg / 2);
+  if(defender && defender.loveTrainTurns > 0) dmg = Math.floor(dmg * 0.45);
+
+  if(dmg < 8) dmg = 8;
+  dmg = Math.min(dmg, Math.floor(defender.maxHp * 0.4));
+  return dmg;
+}
+
+function applyDamage(target, amount, sourceName){
+  if(target.eraseReady){
+    target.eraseReady = false;
+    battle.log.push(target.stand.name + " 刪除了時間，這次攻擊無效！");
+    const counterDmg = 20 + Math.floor(Math.random() * 8);
+
+    if(target === battle.player){
+      battle.enemy.hp -= counterDmg;
+      battle.log.push("你反擊造成 " + counterDmg + " 傷害");
+      if(checkBattleEnd()) return true;
+    }else{
+      battle.player.hp -= counterDmg;
+      battle.log.push("敵人的反擊造成 " + counterDmg + " 傷害");
+      if(checkPlayerKO()) return true;
+    }
+    return false;
+  }
+
+  target.hp -= amount;
+  battle.log.push(sourceName + " 造成 " + amount + " 傷害");
+
+  if(target === battle.player){
+    if(checkPlayerKO()) return true;
+  }else{
+    if(checkBattleEnd()) return true;
+  }
+  return false;
+}
+
+function checkChallengeVictoryCondition(){
+  if(!battle || battle.mode !== "challenge") return false;
+  const mission = challengeMissions.find(m => m.id === battle.challengeId);
+  if(!mission) return false;
+
+  if(mission.type === "survive" && battle.turnCount > mission.rounds){
+    challengeWin();
+    return true;
+  }
+
+  return false;
+}
+
+function checkChallengeFailureByTurn(){
+  if(!battle || battle.mode !== "challenge") return false;
+  const mission = challengeMissions.find(m => m.id === battle.challengeId);
+  if(!mission) return false;
+
+  if(mission.type === "burst" && battle.turnCount > mission.rounds){
+    challengeLose("你沒能在限定回合內擊敗敵人");
+    return true;
+  }
+
+  return false;
+}
+
+function checkPlayerKO(){
+  const p = battle.player;
+
+  if(p.hp > 0) return false;
+
+  if(playerHasArrowOnCurrentStand() && !p.arrowSurvivalUsed){
+    p.arrowSurvivalUsed = true;
+    p.hp = 20;
+    battle.log.push("蟲箭力量發動！你保住了 20 HP");
+    renderBattle();
+    return true;
+  }
+
+  if(p.stand.skill === "lovetrain" && p.loveTrainTurns > 0 && !p.loveTrainSurvivalUsed){
+    p.loveTrainSurvivalUsed = true;
+    p.hp = 20;
+    battle.log.push("Love Train 發動！你沒有倒下，剩下 20 HP");
+    renderBattle();
+    return true;
+  }
+
+  if(p.stand.skill === "reset" && !p.gerUsed){
+    p.gerUsed = true;
+    p.hp = 30;
+    battle.log.push("GER 發動！結果被歸零，你回復到 30 HP");
+    renderBattle();
+    return true;
+  }
+
+  loseBattle();
+  return true;
+}
+
+function checkEnemyKO(){
+  const e = battle.enemy;
+
+  if(e.hp > 0) return false;
+
+  if(e.stand.skill === "lovetrain" && e.loveTrainTurns > 0 && !e.loveTrainSurvivalUsed){
+    e.loveTrainSurvivalUsed = true;
+    e.hp = 20;
+    battle.log.push("敵人的 Love Train 發動！敵人剩下 20 HP");
+    renderBattle();
+    return true;
+  }
+
+  if(e.stand.skill === "reset" && !e.gerUsed){
+    e.gerUsed = true;
+    e.hp = 30;
+    battle.log.push("敵人的 GER 發動！結果被歸零，回到 30 HP");
+    renderBattle();
+    return true;
+  }
+
+  if(battle.mode === "challenge"){
+    challengeWin();
+    return true;
+  }
+
+  winBattle();
+  return true;
+}
+
+function checkBattleEnd(){
+  return checkEnemyKO();
+}
+
+function playerAttack(){
+  if(!battle || battle.over) return;
+
+  const dmg = calcDamage(
+    calcAtk(battle.player.stand),
+    battle.enemy.stand.def,
+    battle.enemy.defending,
+    battle.enemy
+  );
+
+  battle.enemy.defending = false;
+
+  if(applyDamage(battle.enemy, dmg, "你的攻擊")) return;
+
+  if(battle.player.accelTurns > 0 && !battle.over){
+    const bonus = 18 + Math.floor(Math.random() * 8);
+    battle.log.push("Made in Heaven 加速追擊！");
+    if(applyDamage(battle.enemy, bonus, "加速追擊")) return;
+  }
+
+  endPlayerTurn();
+}
+
+function playerDefend(){
+  if(!battle || battle.over) return;
+  battle.player.defending = true;
+  battle.log.push("你進入防禦狀態");
+  endPlayerTurn();
+}
+
+function playerSkill(){
+  if(!battle || battle.over) return;
+  if(battle.player.skillCD > 0){
+    renderBattle("技能冷卻中");
+    return;
+  }
+
+  const p = battle.player;
+  const e = battle.enemy;
+  const s = p.stand.skill;
+  const effectiveCd = getEffectiveCd(p.stand);
+
+  if(s === "timestop"){
+    battle.skipEnemyTurn = true;
+    p.skillCD = effectiveCd;
+    battle.log.push("時間停止！敵人下一回合無法行動");
+    endPlayerTurn();
+    return;
+  }
+
+  if(s === "heal"){
+    p.hp = Math.min(p.maxHp, p.hp + 30);
+    p.skillCD = effectiveCd;
+    battle.log.push("Crazy Diamond 修復了你，回復 30 HP");
+    endPlayerTurn();
+    return;
+  }
+
+  if(s === "bomb"){
+    p.skillCD = effectiveCd;
+    if(applyDamage(e, 50, "Killer Queen 爆破")) return;
+
+    if(p.accelTurns > 0 && !battle.over){
+      const bonus = 18 + Math.floor(Math.random() * 8);
+      battle.log.push("Made in Heaven 加速追擊！");
+      if(applyDamage(e, bonus, "加速追擊")) return;
+    }
+
+    endPlayerTurn();
+    return;
+  }
+
+  if(s === "extraturn"){
+    p.skillCD = effectiveCd;
+    battle.log.push("ZA WARUDO！你立刻再行動一次");
+    decrementPlayerCooldownAndEffects();
+    renderBattle();
+    return;
+  }
+
+  if(s === "erase"){
+    p.skillCD = effectiveCd;
+    p.eraseReady = true;
+    battle.log.push("King Crimson 發動！你將閃過下一次敵方攻擊並反擊");
+    endPlayerTurn();
+    return;
+  }
+
+  if(s === "lovetrain"){
+    p.skillCD = effectiveCd;
+    p.loveTrainTurns = 2;
+    p.loveTrainSurvivalUsed = false;
+    battle.log.push("D4C: Love Train 發動！你進入 2 回合防護");
+    endPlayerTurn();
+    return;
+  }
+
+  if(s === "acceleration"){
+    p.skillCD = effectiveCd;
+    p.accelTurns = 2;
+    battle.log.push("Made in Heaven 發動！接下來 2 回合你會追加追擊");
+    endPlayerTurn();
+    return;
+  }
+
+  if(s === "reset"){
+    battle.log.push("GER 的歸零是被動，不用主動按。首次致命傷會自動發動");
+    renderBattle();
+    return;
+  }
+}
+
+function decrementPlayerCooldownAndEffects(){
+  const p = battle.player;
+  if(p.skillCD > 0 && p.stand.skill !== "reset") p.skillCD -= 1;
+  if(p.loveTrainTurns > 0) p.loveTrainTurns -= 1;
+  if(p.accelTurns > 0) p.accelTurns -= 1;
+}
+
+function decrementEnemyCooldownAndEffects(){
+  const e = battle.enemy;
+  if(e.skillCD > 0 && e.stand.skill !== "reset") e.skillCD -= 1;
+  if(e.loveTrainTurns > 0) e.loveTrainTurns -= 1;
+  if(e.accelTurns > 0) e.accelTurns -= 1;
+}
+
+function endPlayerTurn(){
+  decrementPlayerCooldownAndEffects();
+  enemyTurn();
+}
+
+function enemyTurn(){
+  if(!battle || battle.over) return;
+
+  if(battle.skipEnemyTurn){
+    battle.skipEnemyTurn = false;
+    battle.log.push("敵人的回合被停止了");
+
+    battle.turnCount += 1;
+    if(checkChallengeVictoryCondition()) return;
+    if(checkChallengeFailureByTurn()) return;
+
+    renderBattle();
+    return;
+  }
+
+  const e = battle.enemy;
+  const enemyLow = e.hp <= e.maxHp * 0.35;
+  const canSkill = e.skillCD <= 0;
+
+  if(canSkill && e.stand.skill === "heal" && enemyLow){
+    enemyUseSkill("heal");
+    return;
+  }
+
+  if(canSkill && e.stand.skill === "lovetrain" && e.hp <= e.maxHp * 0.55 && e.loveTrainTurns <= 0){
+    enemyUseSkill("lovetrain");
+    return;
+  }
+
+  if(canSkill && e.stand.skill === "reset"){
+    // GER 被動
+  } else if(canSkill && Math.random() < 0.42){
+    enemyUseSkill(e.stand.skill);
+    return;
+  }
+
+  enemyAttack();
+}
+
+function enemyUseSkill(skill){
+  const e = battle.enemy;
+  const p = battle.player;
+
+  if(skill === "timestop"){
+    e.skillCD = e.stand.cd;
+    battle.log.push("敵人發動時間停止！");
+    let enemyAtk = e.stand.atk + Math.floor(player.level * 1.2);
+    if(battle.mode === "story") enemyAtk += 2;
+    if(battle.mode === "challenge") enemyAtk += 3;
+
+    let dmg = calcDamage(enemyAtk, calcDef(p.stand), p.defending, p) + 10;
+    p.defending = false;
+    if(applyDamage(p, dmg, "時間停止後的攻擊")) return;
+    finishEnemyTurn();
+    return;
+  }
+
+  if(skill === "heal"){
+    e.hp = Math.min(e.maxHp, e.hp + 30);
+    e.skillCD = e.stand.cd;
+    battle.log.push("敵人回復了 30 HP");
+    finishEnemyTurn();
+    return;
+  }
+
+  if(skill === "bomb"){
+    e.skillCD = e.stand.cd;
+    let dmg = 50;
+    if(p.defending) dmg = Math.floor(dmg / 2);
+    if(p.loveTrainTurns > 0) dmg = Math.floor(dmg * 0.45);
+    if(battle.mode === "challenge") dmg += 10;
+    p.defending = false;
+    if(applyDamage(p, dmg, "敵人的爆破")) return;
+
+    if(e.accelTurns > 0 && !battle.over){
+      const bonus = 18 + Math.floor(Math.random() * 8);
+      battle.log.push("敵人的加速追擊！");
+      if(applyDamage(p, bonus, "敵人的加速追擊")) return;
+    }
+
+    finishEnemyTurn();
+    return;
+  }
+
+  if(skill === "extraturn"){
+    e.skillCD = e.stand.cd;
+    battle.log.push("敵人使用 ZA WARUDO，再攻擊一次！");
+    enemyAttack(true);
+    if(battle.over) return;
+    enemyAttack(true);
+    return;
+  }
+
+  if(skill === "erase"){
+    e.skillCD = e.stand.cd;
+    e.eraseReady = true;
+    battle.log.push("敵人發動 King Crimson，準備閃過你的下一次攻擊！");
+    finishEnemyTurn();
+    return;
+  }
+
+  if(skill === "lovetrain"){
+    e.skillCD = e.stand.cd;
+    e.loveTrainTurns = 2;
+    e.loveTrainSurvivalUsed = false;
+    battle.log.push("敵人的 Love Train 發動！");
+    finishEnemyTurn();
+    return;
+  }
+
+  if(skill === "acceleration"){
+    e.skillCD = e.stand.cd;
+    e.accelTurns = 2;
+    battle.log.push("敵人的 Made in Heaven 發動，加速開始！");
+    finishEnemyTurn();
+    return;
+  }
+
+  enemyAttack();
+}
+
+function enemyAttack(fromExtraTurn=false){
+  if(!battle || battle.over) return;
+
+  const e = battle.enemy;
+  const p = battle.player;
+
+  let enemyAtk = e.stand.atk + Math.floor(player.level * 1.2);
+  if(battle.mode === "story") enemyAtk += 2;
+  if(battle.mode === "challenge") enemyAtk += 3;
+
+  let dmg = calcDamage(enemyAtk, calcDef(p.stand), p.defending, p);
+  if(fromExtraTurn) dmg += 5;
+
+  p.defending = false;
+
+  if(applyDamage(p, dmg, "敵人的攻擊")) return;
+
+  if(e.accelTurns > 0 && !battle.over){
+    const bonus = 18 + Math.floor(Math.random() * 8);
+    battle.log.push("敵人的 Made in Heaven 加速追擊！");
+    if(applyDamage(p, bonus, "敵人的加速追擊")) return;
+  }
+
+  finishEnemyTurn();
+}
+
+function finishEnemyTurn(){
+  decrementEnemyCooldownAndEffects();
+
+  battle.turnCount += 1;
+  if(checkChallengeVictoryCondition()) return;
+  if(checkChallengeFailureByTurn()) return;
+
+  renderBattle();
+}
+
+function gainExp(amount){
+  player.exp += amount;
+  while(player.exp >= 100){
+    player.exp -= 100;
+    player.level += 1;
+  }
+}
+
+function handleStoryClear(){
+  const stageId = battle.storyStageId;
+  const reward = battle.storyRewardExp;
+
+  if(!player.storyCleared.includes(stageId)){
+    player.storyCleared.push(stageId);
+  }
+
+  if(player.storyStage === stageId && player.storyStage < storyStages.length){
+    player.storyStage += 1;
+  }
+
+  gainExp(reward);
+  save();
+
+  return reward;
+}
+
+function challengeWin(){
+  battle.over = true;
+  player.wins += 1;
+  player.totalWins += 1;
+  player.bugArrows += 1;
+  player.shards += 2;
+  gainExp(35);
+  save();
+
+  battle.resultTitle = "任務成功！";
+  battle.resultText = "獲得 蟲箭 ×1｜+2 碎片｜35 EXP";
+  renderBattle();
+}
+
+function challengeLose(reason){
+  battle.over = true;
+  player.losses += 1;
+  player.totalLosses += 1;
+  player.shards += 1;
+  gainExp(15);
+  save();
+
+  battle.resultTitle = "任務失敗...";
+  battle.resultText = reason + "｜獲得 15 EXP｜+1 碎片";
+  renderBattle();
+}
+
+function winBattle(){
+  battle.over = true;
+  player.wins += 1;
+  player.totalWins += 1;
+
+  if(battle.mode === "story"){
+    const reward = handleStoryClear();
+    player.shards += 2;
+    battle.resultTitle = "主線勝利！";
+    const nextStageText = battle.storyStageId < storyStages.length
+      ? "已解鎖下一關。"
+      : "你已通過目前全部主線。";
+    battle.resultText = "獲得 " + reward + " EXP｜+2 碎片｜" + nextStageText;
+  }else{
+    gainExp(40);
+    player.shards += 1;
+    save();
+    battle.resultTitle = "你贏了！";
+    battle.resultText = "獲得 40 EXP｜+1 碎片";
+  }
+
+  renderBattle();
+}
+
+function loseBattle(){
+  battle.over = true;
+  player.losses += 1;
+  player.totalLosses += 1;
+  gainExp(15);
+  player.shards += 1;
+  save();
+
+  if(battle.mode === "story"){
+    battle.resultTitle = "主線失敗...";
+    battle.resultText = "獲得 15 EXP｜+1 碎片｜再強一點再回來挑戰";
+  }else{
+    battle.resultTitle = "你輸了...";
+    battle.resultText = "獲得 15 EXP｜+1 碎片";
+  }
+
+  renderBattle();
+}
+
+showHome();
+</script>
+</body>
+</html>
